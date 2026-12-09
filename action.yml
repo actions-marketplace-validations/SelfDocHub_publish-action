@@ -1,0 +1,56 @@
+name: Publish API spec to SelfDocHub
+description: Publish an OpenAPI, AsyncAPI, OpenRPC or GraphQL document from CI to a SelfDocHub API documentation portal.
+author: SelfDocHub
+branding:
+  icon: upload-cloud
+  color: blue
+
+inputs:
+  url:
+    description: Base URL of your SelfDocHub portal, for example https://docs.example.com
+    required: true
+  service:
+    description: Slug of the service the specification belongs to
+    required: true
+  token:
+    description: Upload token of the service. Store it in repository secrets.
+    required: true
+  file:
+    description: Path to the specification file (JSON or YAML, GraphQL SDL, or an introspection result)
+    required: true
+  branch:
+    description: Documentation branch the version is published to
+    required: false
+    default: main
+
+runs:
+  using: composite
+  steps:
+    - name: Publish specification
+      shell: bash
+      env:
+        SDH_URL: ${{ inputs.url }}
+        SDH_SERVICE: ${{ inputs.service }}
+        SDH_TOKEN: ${{ inputs.token }}
+        SDH_FILE: ${{ inputs.file }}
+        SDH_BRANCH: ${{ inputs.branch }}
+      run: |
+        set -euo pipefail
+        echo "::add-mask::${SDH_TOKEN}"
+        if [ ! -f "${SDH_FILE}" ]; then
+          echo "::error::Specification file not found: ${SDH_FILE}"
+          exit 1
+        fi
+        # percent-encode the branch name (branches may contain "/" and other characters)
+        branch_q=""
+        for ((i = 0; i < ${#SDH_BRANCH}; i++)); do
+          c="${SDH_BRANCH:i:1}"
+          case "$c" in
+            [a-zA-Z0-9.~_-]) branch_q+="$c" ;;
+            *) branch_q+=$(printf '%%%02X' "'$c") ;;
+          esac
+        done
+        curl --fail-with-body --silent --show-error --request POST \
+          --url "${SDH_URL%/}/api/v1/services/${SDH_SERVICE}/spec?branch=${branch_q}" \
+          --header "Authorization: Bearer ${SDH_TOKEN}" \
+          --data-binary "@${SDH_FILE}"
